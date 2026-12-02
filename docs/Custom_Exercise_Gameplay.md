@@ -14,8 +14,13 @@ Each checkpoint has up to two stages, played in order:
 | Team | `customExercises.team` when present, otherwise the predefined `teamAnswer` |
 
 A checkpoint with only a Team stage starts at Team; one with only a Personal stage completes when it is solved. A
-checkpoint with neither stays unplayable (422 `challenge_unsupported`). Pilot gameplay is Solo: one participant plays
-both stages and sees every Team contribution.
+checkpoint with neither stays unplayable (422 `challenge_unsupported`).
+
+Single Hunters (`solo`) play Personal stages only. Team Hunters (`team`) join a Team of the Hunt's team size when they
+finish the Personal challenge of the first checkpoint that has a Team challenge. Each member's saved slot is their one
+contributor key; a member receives only that key until every slot is ready, then the challenge and all keys by owner.
+When no joined participant is left to fill a Team, its line-up is frozen and Virtual Tedix holds the remaining keys.
+One accepted Team answer completes the checkpoint for the whole Team. Hunts without a format keep the pilot behavior.
 
 ## What participants receive
 
@@ -60,7 +65,7 @@ the exercise's `answer`, without authoring flags such as `caseSensitive`:
 Text answers use the existing normalization (NFC, trimmed, collapsed whitespace, case-insensitive unless the
 exercise is case-sensitive). A body shaped for the other source (`answers`/`answer` for a custom stage or `response`
 for predefined content) is 400 `invalid_input`. Correct answers return `reveal`: `successText` (the authored correct
-feedback) and, for memory-card, `recallCard`; Team reveals use `storySuccess` and never return the answer.
+feedback) and, for memory-card, `recallCard`; Team reveals use `storySuccess`; Team Hunters also share the submitted answer.
 
 ## Scoring
 

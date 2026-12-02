@@ -120,7 +120,7 @@ suite('Custom exercise gameplay against disposable PostgreSQL', () => {
     expect(state.current.teamExercise.type).toBe('distributed-information');
     expect(state.current.personalReveal).toBeUndefined();
     const done = (await answer(finish, { stage: 'team', response: { optionId: 'a' } }).expect(200)).body;
-    expect(done).toMatchObject({ correct: true, checkpointCompleted: true, reveal: { storySuccess: 'Correct', teamAnswer: null } });
+    expect(done).toMatchObject({ correct: true, checkpointCompleted: true, reveal: { storySuccess: 'Correct', teamAnswer: 'A' } }); // Team Hunters: the submitted answer is shared
     expect(done.state.stage).toBe('finished');
     expect(done.state.history.map((h: any) => h.storySuccess)).toEqual(['Correct', 'Correct', 'Correct']);
   });

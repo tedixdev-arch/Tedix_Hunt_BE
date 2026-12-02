@@ -1,4 +1,5 @@
 import { validParticipationConfiguration } from './huntOptions.js';
+import { stagesOf } from './checkpointStages.js';
 import { inRange, templateParticipation } from './templateParticipation.js';
 import { hasCustomExercises, validateCustomExercises } from './customExercises.js';
 import type { IHunt } from '../models/Hunt.js';
@@ -45,6 +46,10 @@ export function validateHuntForPublish(hunt: IHunt): HuntReadinessResult {
   // the snapshot must still satisfy the exercise schemas it was approved under.
   if (hasCustomExercises(snapshot) && validateCustomExercises(snapshot).length) add({ section: 'template', field: 'templateSnapshot',
     message: 'This Hunt template has exercises that are no longer valid; ask the Creator to fix and resubmit the template' });
+  // Single Hunters play Personal challenges only, so a Team-only checkpoint could never be completed.
+  if (hunt.format === 'solo' && Array.isArray(snapshot?.checkpoints) && snapshot.checkpoints.some((entry: any) =>
+    stagesOf(entry, 'team').team && !stagesOf(entry, 'solo').personal)) add({ section: 'template', field: 'templateSnapshot',
+    message: 'Single Hunters needs a Personal challenge at every checkpoint; this template has a Team-only checkpoint' });
   const usableSnapshot = snapshot !== null && typeof snapshot === 'object'
     && hasText(snapshot.key) && Number.isInteger(snapshot.version) && (snapshot.version as number) >= 1
     && hasText(snapshot.displayName) && hasText(snapshot.theme)
