@@ -1289,3 +1289,25 @@ CREATE TABLE geographic_subregions (
  PRIMARY KEY(country_code,admin1_code,admin2_code)
 );
 CREATE INDEX geographic_cities_subregion_idx ON geographic_cities(country_code,admin1_code,admin2_code,geoname_id);
+
+-- Shared Team Challenge results; keep in sync with migration 048.
+CREATE TABLE team_checkpoint_progress (
+  hunt_id UUID NOT NULL,
+  team_id UUID NOT NULL,
+  checkpoint_id UUID NOT NULL REFERENCES hunt_checkpoint_identities(id) ON DELETE CASCADE,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  solved_at TIMESTAMPTZ,
+  solved_by_participant_id UUID REFERENCES hunt_participants(id) ON DELETE SET NULL,
+  submitted_answer TEXT,
+  PRIMARY KEY (team_id, checkpoint_id),
+  FOREIGN KEY (hunt_id, team_id) REFERENCES teams(hunt_id, id) ON DELETE CASCADE,
+  CHECK ((solved_at IS NULL) = (submitted_answer IS NULL))
+);
+
+-- Team contributor key slots; keep in sync with migration 049.
+ALTER TABLE teams ADD COLUMN formed_at TIMESTAMPTZ;
+ALTER TABLE team_members ADD COLUMN slot INTEGER CHECK (slot >= 1), ADD CONSTRAINT team_members_slot_key UNIQUE (team_id, slot);
+UPDATE team_members m SET slot = s.slot FROM (SELECT hunt_participant_id,
+  row_number() OVER (PARTITION BY team_id ORDER BY joined_at, hunt_participant_id) AS slot FROM team_members) s
+  WHERE s.hunt_participant_id = m.hunt_participant_id;
+UPDATE teams SET formed_at = now();
