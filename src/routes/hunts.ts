@@ -5,6 +5,9 @@ import { projectHuntForReader } from '../domain/customExercises.js';
 import express from 'express';
 import { requireAnyRole, requireAuth, type AuthRequest } from '../middleware/auth.js';
 import { Hunt, type UpdateHuntGeneralSetupInput } from '../models/Hunt.js';
+import { pool } from '../lib/postgres.js';
+import { HuntReward } from '../models/HuntReward.js';
+import { HuntResults } from '../models/HuntResults.js';
 import { HuntRoles } from '../models/HuntRole.js';
 import { Organization } from '../models/Organization.js';
 import { HuntTemplates } from '../models/HuntTemplate.js';
@@ -472,13 +475,20 @@ router.post('/:id/:action', requireAuth, async (req: AuthRequest, res) => {
   if (String(req.params.action) === 'publish') {
     // Publishing is authoritative on persisted setup; frontend readiness is UX only.
     const readiness = validateHuntForPublish(hunt);
-    if (!readiness.ready) return res.status(422).json({ error: 'hunt_not_ready', issues: readiness.issues });
+    // A blocked prize or retired Special Award type must be replaced before participants can join.
+    const issues = [...readiness.issues, ...await HuntReward.publishIssues(pool, id)];
+    if (issues.length) return res.status(422).json({ error: 'hunt_not_ready', issues });
   }
   if (String(req.params.action) === 'publish') {
     const result = await Hunt.publishDraft(id);
     if (result.issues) return res.status(422).json({ error: 'hunt_not_ready', issues: result.issues });
     if (!result.hunt) return res.status(409).json({ error: 'invalid_hunt_state' });
     return res.json(result.hunt);
+  }
+  if (actionName === 'finish') {
+    // Closing locks scores, ranks and allocates prizes together with the status change.
+    if (!await HuntResults.close(id, 'organizer', req.user!)) return res.status(409).json({ error: 'invalid_hunt_state' });
+    return res.json(await Hunt.findById(id));
   }
   const updated = await Hunt.transitionStatus({ id, ...action });
   if (!updated) return res.status(409).json({ error: 'invalid_hunt_state' });

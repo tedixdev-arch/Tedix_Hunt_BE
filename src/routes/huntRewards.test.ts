@@ -7,11 +7,13 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(), findLeaderboard: vi.fn(), findSpecial: vi.fn(),
   createLeaderboard: vi.fn(), updateLeaderboard: vi.fn(), deleteLeaderboard: vi.fn(),
   createSpecial: vi.fn(), updateSpecial: vi.fn(), deleteSpecial: vi.fn(),
+  listTypes: vi.fn(), isActive: vi.fn(),
 }));
 
 vi.mock('../models/User.js', () => ({ User: { findById: mocks.findUserById } }));
 vi.mock('../models/Hunt.js', () => ({ Hunt: { findById: mocks.findHuntById } }));
 vi.mock('../models/HuntRole.js', () => ({ HuntRoles: { hasRole: mocks.hasRole } }));
+vi.mock('../models/SpecialAwardType.js', () => ({ SpecialAwardType: { list: mocks.listTypes, isActive: mocks.isActive } }));
 vi.mock('../models/HuntReward.js', () => ({ HuntReward: {
   list: mocks.list, findLeaderboard: mocks.findLeaderboard, findSpecial: mocks.findSpecial,
   createLeaderboard: mocks.createLeaderboard, updateLeaderboard: mocks.updateLeaderboard,
@@ -23,11 +25,14 @@ import { createApp } from '../app.js';
 import { signJwt } from '../lib/jwt.js';
 
 const user = { id: 'user-1', roles: ['creator'], role: 'creator' };
-const hunt = { id: 'hunt-1', status: 'draft' };
+const hunt = { id: 'hunt-1', status: 'draft', format: 'team', teamSize: 4 };
 const organizerPhysical = {
   provider: 'organizer', kind: 'physical', category: null,
   name: 'Book voucher', description: 'Local bookstore', quantity: 4,
 };
+const saved = { prizeId: null, distribution: 'shared', logisticsMethod: null, logisticsInstructions: null };
+const types = [{ key: 'team-precision', scope: 'team', name: 'Team Challenge Accuracy', rule: 'Rule', description: 'Desc',
+  eligibility: 'Elig', metric: 'team_accuracy', minAttempts: 1, active: true }];
 const leaderboard = { id: 'reward-1', huntId: hunt.id, place: 1, ...organizerPhysical };
 const special = {
   id: 'special-1', huntId: hunt.id, definitionKey: 'team-precision',
@@ -52,66 +57,23 @@ describe('reward metadata and Hunt reward routes', () => {
     mocks.createSpecial.mockResolvedValue(special);
     mocks.updateSpecial.mockResolvedValue({ ...special, quantity: 2 });
     mocks.deleteSpecial.mockResolvedValue(true);
+    mocks.listTypes.mockResolvedValue(types);
+    mocks.isActive.mockImplementation(async (key: unknown) => key === 'team-precision');
   });
 
   it('requires authentication for exact backend-controlled metadata without stock data', async () => {
     await request(app).get('/api/reward-options').expect(401, { error: 'unauthorized' });
     const response = await request(app).get('/api/reward-options').set('Authorization', auth).expect(200);
-    expect(response.body).toEqual(rewardOptions);
+    const { specialAwardDefinitions, ...staticOptions } = response.body;
+    expect(staticOptions).toEqual(JSON.parse(JSON.stringify(rewardOptions)));
     expect(response.body.virtualCategories.map(({ key }: { key: string }) => key)).toEqual([
       'achievement', 'digital_certificate', 'profile_badge',
       'hunt_passport_collectible', 'partner_digital_benefit',
     ]);
-    expect(response.body.specialAwardDefinitions).toEqual([
-      {
-        key: 'team-precision', scope: 'team', name: 'Team Precision',
-        rule: 'Highest correct team answers ÷ submitted team answers.',
-        description: 'Recognizes accurate collective decisions across the Hunt.',
-        eligibility: 'Complete at least 70% of team challenges.',
-      },
-      {
-        key: 'everyone-contributed', scope: 'team', name: 'Everyone Contributed',
-        rule: 'Highest percentage of team stages where every active member contributed.',
-        description: 'Recognizes balanced participation, not one dominant player.',
-        eligibility: 'At least three completed team stages.',
-      },
-      {
-        key: 'strong-comeback', scope: 'team', name: 'Strong Comeback',
-        rule: 'Most challenges solved after an incorrect attempt without revealing the solution.',
-        description: 'Recognizes constructive recovery when the first approach fails.',
-        eligibility: 'Complete the Hunt without abandoning a team stage.',
-      },
-      {
-        key: 'consistent-team', scope: 'team', name: 'Consistent Team',
-        rule: 'Highest percentage of checkpoints with no skipped personal or team contribution.',
-        description: 'Recognizes reliable participation throughout the whole Hunt.',
-        eligibility: 'Complete at least 70% of checkpoints.',
-      },
-      {
-        key: 'personal-precision', scope: 'personal', name: 'Personal Precision',
-        rule: 'Highest correct first attempts ÷ personal challenges attempted.',
-        description: 'Recognizes careful and accurate individual problem solving.',
-        eligibility: 'Complete at least 70% of assigned personal challenges.',
-      },
-      {
-        key: 'persistent-solver', scope: 'personal', name: 'Persistent Solver',
-        rule: 'Most personal challenges solved after a wrong attempt without revealing the solution.',
-        description: 'Recognizes persistence and learning from an unsuccessful attempt.',
-        eligibility: 'Complete at least three personal challenges.',
-      },
-      {
-        key: 'smart-help', scope: 'personal', name: 'Smart Help Use',
-        rule: 'Most challenges solved after a hint without revealing the solution.',
-        description: 'Recognizes effective use of help while preserving ownership of the answer.',
-        eligibility: 'At least one hint-assisted correct solution.',
-      },
-      {
-        key: 'reliable-contributor', scope: 'personal', name: 'Reliable Contributor',
-        rule: 'Highest percentage of assigned challenges completed and contributions submitted.',
-        description: 'Recognizes dependable participation at every team stage.',
-        eligibility: 'Complete at least 70% of assigned personal challenges.',
-      },
-    ]);
+    // Special Award types come from the Admin-managed table, active ones only.
+    expect(mocks.listTypes).toHaveBeenCalledWith(true);
+    expect(specialAwardDefinitions).toEqual([{ key: 'team-precision', scope: 'team', name: 'Team Challenge Accuracy', rule: 'Rule',
+      description: 'Desc', eligibility: 'Elig', metric: 'team_accuracy' }]);
     expect(JSON.stringify(response.body)).not.toMatch(/stock|inventoryQuantity|available/i);
   });
 
@@ -135,13 +97,13 @@ describe('reward metadata and Hunt reward routes', () => {
   it('creates, updates, and deletes leaderboard allocations for the organizer', async () => {
     await request(app).post('/api/hunts/hunt-1/rewards/leaderboard').set('Authorization', auth)
       .send({ place: 1, ...organizerPhysical }).expect(201, leaderboard);
-    expect(mocks.createLeaderboard).toHaveBeenCalledWith(hunt.id, 1, organizerPhysical);
+    expect(mocks.createLeaderboard).toHaveBeenCalledWith(hunt.id, 1, { ...organizerPhysical, ...saved }, expect.anything());
 
     await request(app).patch('/api/hunts/hunt-1/rewards/leaderboard/reward-1').set('Authorization', auth)
       .send({ quantity: 2 }).expect(200);
     expect(mocks.updateLeaderboard).toHaveBeenCalledWith(hunt.id, leaderboard.id, 1, {
-      ...organizerPhysical, quantity: 2,
-    });
+      ...organizerPhysical, ...saved, quantity: 2,
+    }, expect.anything());
     await request(app).delete('/api/hunts/hunt-1/rewards/leaderboard/reward-1')
       .set('Authorization', auth).expect(204);
   });
@@ -168,8 +130,8 @@ describe('reward metadata and Hunt reward routes', () => {
     }).expect(201);
     expect(mocks.createLeaderboard).toHaveBeenCalledWith(hunt.id, 1, {
       provider: 'tedix_inventory', kind: 'physical', category: null,
-      name: null, description: null, quantity: 1,
-    });
+      name: null, description: null, quantity: 1, ...saved,
+    }, expect.anything());
   });
 
   it('returns a stable conflict for a duplicate leaderboard place', async () => {
@@ -199,10 +161,10 @@ describe('reward metadata and Hunt reward routes', () => {
       .send(input).expect(201, special);
     await request(app).patch('/api/hunts/hunt-1/rewards/special/special-1').set('Authorization', auth)
       .send({ quantity: 2 }).expect(200);
-    expect(mocks.updateSpecial).toHaveBeenCalledWith(hunt.id, special.id, special.definitionKey, {
+    expect(mocks.updateSpecial).toHaveBeenCalledWith(hunt.id, special.id, special.definitionKey, 1, null, {
       provider: special.provider, kind: special.kind, category: special.category,
-      name: null, description: null, quantity: 2,
-    });
+      name: null, description: null, quantity: 2, ...saved,
+    }, expect.anything());
     await request(app).delete('/api/hunts/hunt-1/rewards/special/special-1')
       .set('Authorization', auth).expect(204);
   });
@@ -215,5 +177,29 @@ describe('reward metadata and Hunt reward routes', () => {
     await request(app).post('/api/hunts/hunt-1/rewards/special').set('Authorization', auth).send({
       definitionKey: 'team-precision', ...organizerPhysical,
     }).expect(409, { error: 'reward_conflict' });
+  });
+
+  it('accepts distribution, logistics and Special Award winners, and validates them', async () => {
+    await request(app).post('/api/hunts/hunt-1/rewards/special').set('Authorization', auth).send({
+      definitionKey: 'team-precision', ...organizerPhysical, distribution: 'per_member', winners: 2, eligibleTopPercent: 40,
+      logisticsMethod: 'organization_pickup', logisticsInstructions: 'School office, Monday 9:00',
+    }).expect(201);
+    expect(mocks.createSpecial).toHaveBeenCalledWith(hunt.id, 'team-precision', 2, 40, {
+      ...organizerPhysical, prizeId: null, distribution: 'per_member', logisticsMethod: 'organization_pickup',
+      logisticsInstructions: 'School office, Monday 9:00' }, expect.anything());
+    for (const bad of [{ winners: 0 }, { winners: 11 }, { eligibleTopPercent: 0 }, { distribution: 'each' },
+      { logisticsMethod: 'drone' }, { logisticsMethod: 'custom' }, { provider: 'inventory', prizeId: 'not-a-uuid' }]) {
+      await request(app).post('/api/hunts/hunt-1/rewards/special').set('Authorization', auth)
+        .send({ definitionKey: 'team-precision', ...organizerPhysical, ...bad }).expect(400, { error: 'invalid_input' });
+    }
+  });
+
+  it('lets Admin configure any Hunt and keeps Single Hunters prizes shared', async () => {
+    mocks.findUserById.mockResolvedValue({ ...user, roles: ['admin'] });
+    mocks.hasRole.mockResolvedValue(false);
+    mocks.findHuntById.mockResolvedValue({ ...hunt, format: 'solo', teamSize: null });
+    await request(app).post('/api/hunts/hunt-1/rewards/leaderboard').set('Authorization', auth)
+      .send({ place: 1, ...organizerPhysical, distribution: 'per_member' }).expect(201);
+    expect(mocks.createLeaderboard).toHaveBeenCalledWith(hunt.id, 1, { ...organizerPhysical, ...saved }, expect.anything());
   });
 });

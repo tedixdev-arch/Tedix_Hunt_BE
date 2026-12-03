@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   isMember: vi.fn(),
   listApprovedTemplates: vi.fn(),
   findApprovedTemplate: vi.fn(),
+  publishIssues: vi.fn(),
+  closeHunt: vi.fn(),
 }));
 
 vi.mock('../models/User.js', () => ({ User: { findById: mocks.findUserById } }));
@@ -33,6 +35,8 @@ vi.mock('../models/Hunt.js', () => ({
   },
 }));
 vi.mock('../models/HuntRole.js', () => ({ HuntRoles: { hasRole: mocks.hasHuntRole } }));
+vi.mock('../models/HuntReward.js', () => ({ HuntReward: { publishIssues: mocks.publishIssues } }));
+vi.mock('../models/HuntResults.js', () => ({ HuntResults: { close: mocks.closeHunt, closeIfDue: vi.fn() } }));
 vi.mock('../models/Organization.js', () => ({
   Organization: {
     findById: mocks.findOrganizationById,
@@ -78,6 +82,10 @@ describe('Hunt routes', () => {
     mocks.transitionStatus.mockReset();
     mocks.publishDraft.mockReset();
     mocks.publishDraft.mockResolvedValue({ hunt: { ...hunt, status: 'published' }, issues: null });
+    mocks.publishIssues.mockReset();
+    mocks.publishIssues.mockResolvedValue([]);
+    mocks.closeHunt.mockReset();
+    mocks.closeHunt.mockResolvedValue(true);
     mocks.findUserById.mockResolvedValue(user);
     mocks.findHuntById.mockResolvedValue(hunt);
     mocks.findHuntsForUser.mockResolvedValue([]);
@@ -393,6 +401,8 @@ describe('Hunt routes', () => {
   ])('applies the %s lifecycle transition conditionally', async (action, from, to) => {
     await request(app).post(`/api/hunts/hunt-1/${action}`).set('Authorization', auth).expect(200);
     if (action === 'publish') expect(mocks.publishDraft).toHaveBeenCalledWith('hunt-1');
+    // Finishing locks scores and allocates prizes in one transaction instead of a bare status change.
+    else if (action === 'finish') expect(mocks.closeHunt).toHaveBeenCalledWith('hunt-1', 'organizer', expect.objectContaining({ id: user.id }));
     else expect(mocks.transitionStatus).toHaveBeenCalledWith({ id: 'hunt-1', from, to });
   });
 
@@ -402,6 +412,7 @@ describe('Hunt routes', () => {
   ])('rejects %s from %s with a conflict', async (action, status) => {
     mocks.findHuntById.mockResolvedValueOnce({ ...hunt, status });
     mocks.transitionStatus.mockResolvedValueOnce(null);
+    mocks.closeHunt.mockResolvedValueOnce(null);
     await request(app).post(`/api/hunts/hunt-1/${action}`).set('Authorization', auth)
       .expect(409, { error: 'invalid_hunt_state' });
   });
@@ -436,6 +447,13 @@ describe('Hunt routes', () => {
       ],
     });
     expect(mocks.transitionStatus).not.toHaveBeenCalled();
+  });
+
+  it('refuses to publish while a configured prize is blocked', async () => {
+    mocks.publishIssues.mockResolvedValueOnce([{ section: 'options', field: 'rewards', message: 'Replace the blocked prize "X" in Rewards' }]);
+    const response = await request(app).post('/api/hunts/hunt-1/publish').set('Authorization', auth).expect(422);
+    expect(response.body.issues).toEqual([{ section: 'options', field: 'rewards', message: 'Replace the blocked prize "X" in Rewards' }]);
+    expect(mocks.publishDraft).not.toHaveBeenCalled();
   });
 
   it('rechecks publish readiness and state under the Hunt lock', async () => {

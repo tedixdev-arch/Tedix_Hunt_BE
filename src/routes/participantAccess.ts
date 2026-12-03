@@ -5,6 +5,7 @@ import { normalizeHuntAccessCode } from '../domain/huntAccess.js';
 import { ParticipantAccessError, record, validObservation } from '../domain/participantAccess.js';
 import { ParticipantAccess } from '../models/ParticipantAccess.js';
 import { Gameplay } from '../models/Gameplay.js';
+import { HuntResults } from '../models/HuntResults.js';
 import { validAnswerBody } from '../domain/gameplay.js';
 import { setting } from '../domain/platformSettings.js';
 
@@ -224,9 +225,11 @@ router.post('/checkpoints/:checkpointId/proximity', handle(async (req: AuthReque
  *       404: { description: Not a member or staff of this Hunt }
  */
 router.get('/participants/me/play', handle(async (req: AuthRequest, res) => {
+  await HuntResults.closeIfDue(String(req.params.id)); // scheduled end reached: lock and rank before reading or scoring
   res.json(await Gameplay.state(String(req.params.id), req.user!.id));
 }));
 router.post('/checkpoints/:checkpointId/answer', handle(async (req: AuthRequest, res) => {
+  await HuntResults.closeIfDue(String(req.params.id)); // scheduled end reached: lock and rank before reading or scoring
   if (!uuid.test(String(req.params.checkpointId))) { res.status(404).json({ error: 'not_found' }); return; }
   if (!validAnswerBody(req.body)) { res.status(400).json({ error: 'invalid_input' }); return; }
   if (limited(`answer:${req.user!.id}`, setting<number>('gameplay.answerAttemptsPerMinute'), res)) return;
@@ -242,6 +245,7 @@ router.post('/participants/me/help', handle(async (req: AuthRequest, res) => {
   res.status(201).json(await Gameplay.requestHelp(String(req.params.id), req.user!.id, body.kind, (body.message ?? '').trim()));
 }));
 router.get('/leaderboard', handle(async (req: AuthRequest, res) => {
+  await HuntResults.closeIfDue(String(req.params.id)); // scheduled end reached: lock and rank before reading or scoring
   res.json(await Gameplay.leaderboard(String(req.params.id), req.user!.id));
 }));
 export const participantAccessRouter = router;
