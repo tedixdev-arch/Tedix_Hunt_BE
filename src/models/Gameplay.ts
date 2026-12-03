@@ -11,6 +11,7 @@ import { custom, stagesOf, type StageSource } from '../domain/checkpointStages.j
 import { answerText, clueText, customClues, dealKeys, VIRTUAL_MEMBER } from '../domain/teamClues.js';
 import { Team } from './Team.js';
 import { publicSettings, setting } from '../domain/platformSettings.js';
+import { closesAtSql } from '../domain/prizes.js';
 
 interface ProgressRow {
   checkpoint_id: string; personal_attempts: number; team_attempts: number;
@@ -37,7 +38,7 @@ const displayName = (row: { name: string | null; email: string | null; is_guest:
   row.name?.trim() || (row.email ? row.email.split('@')[0] : `${row.is_guest ? 'Guest' : 'Player'} ${index + 1}`);
 
 /** Ranking: score descending, then earliest finish, then earliest join. Shared by Participants and Organizers. */
-const leaderboardRows = async (client: Pick<PoolClient, 'query'>, huntId: string) => {
+export const leaderboardRows = async (client: Pick<PoolClient, 'query'>, huntId: string) => {
   const { rows: hunts } = await client.query('SELECT template_snapshot FROM hunts WHERE id=$1', [huntId]);
   const starting = scoringPolicy(hunts[0]?.template_snapshot).startingScore;
   const { rows } = await client.query(`SELECT hp.id, hp.joined_at, hp.started_at, hp.finished_at, hp.last_activity_at,
@@ -283,6 +284,8 @@ async function buildState(context: ParticipantHuntContext, points: Map<string, a
     score: policy.startingScore + await scoreFor(client, scope.participant.id),
     startedAt: scope.participant.started_at ?? null, finishedAt: scope.participant.finished_at ?? null,
     durationMinutes: scope.hunt.duration_minutes ?? null,
+    // Early finishers count down to this; at close the backend locks scores and ranks (see HuntResults).
+    closesAt: (await client.query(`SELECT (${closesAtSql()}) AS closes_at FROM hunts h WHERE h.id=$1`, [scope.hunt.id])).rows[0]?.closes_at ?? null,
     checkpoints: context.checkpoints.map(c => ({ checkpointId: c.checkpointId, ordinal: ordinalOf(c.checkpointId), kind: c.kind,
       accessState: c.accessState, completed: c.gameplayCompleted })),
     format: format === 'team' || format === 'solo' ? format as 'team' | 'solo' : null,

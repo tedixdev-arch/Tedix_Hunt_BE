@@ -261,7 +261,8 @@ export const Hunt = {
 
   async transitionStatus(input: TransitionHuntInput): Promise<IHunt | null> {
     const { rows } = await pool.query(
-      `UPDATE hunts SET status = $2, updated_at = now()
+      `UPDATE hunts SET status = $2, updated_at = now(),
+         started_at = CASE WHEN $2 = 'active' THEN COALESCE(started_at, now()) ELSE started_at END
        WHERE id = $1 AND status = ANY($3::text[])
        RETURNING *`,
       [input.id, input.to, input.from],

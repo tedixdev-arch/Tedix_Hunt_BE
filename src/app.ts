@@ -21,6 +21,7 @@ import { participantAccessRouter } from './routes/participantAccess.js';
 import { huntAccessRouter } from './routes/huntAccess.js';
 import { rewardOptionsRouter } from './routes/rewardOptions.js';
 import { huntRewardsRouter } from './routes/huntRewards.js';
+import { adminPrizesRouter, huntResultsRouter, prizesRouter } from './routes/prizes.js';
 import { organizerApplicationsRouter } from './routes/organizerApplications.js';
 import { creatorApplicationsRouter } from './routes/creatorApplications.js';
 import { adminUsersRouter } from './routes/adminUsers.js';
@@ -84,6 +85,7 @@ export const createApp = (options: CreateAppOptions = {}) => {
   app.use('/api/admin/users', adminUsersRouter);
   app.use('/api/admin/custom-hunt-requests', adminCustomHuntRequestsRouter);
   app.use('/api/admin/hunts', adminHuntsRouter);
+  app.use('/api/admin', adminPrizesRouter);
   app.use('/api/admin', adminOperationsRouter);
   app.use('/api/admin/templates/review', adminTemplateReviewsRouter);
   app.use('/api/admin/templates', adminTemplateEligibilityRouter);
@@ -102,6 +104,8 @@ export const createApp = (options: CreateAppOptions = {}) => {
   app.use('/api/hunt-access', huntAccessRouter);
   app.use('/api/reward-options', rewardOptionsRouter);
   app.use('/api/hunts/:id/rewards', huntRewardsRouter);
+  app.use('/api/prizes', prizesRouter);
+  app.use('/api/hunts/:id/results', huntResultsRouter);
   app.use('/api/organizer/geography', organizerGeographyRouter);
   app.use('/api/organizer/local-templates', organizerLocalTemplatesRouter);
   app.use('/api/hunts/:id/local-template', huntLocalTemplateRouter);

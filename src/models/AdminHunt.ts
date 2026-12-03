@@ -2,6 +2,8 @@ import type { PoolClient } from 'pg';
 import { pool } from '../lib/postgres.js';
 import { Audit } from './Audit.js';
 import { Hunt, mapHuntRow, type HuntStatus } from './Hunt.js';
+import { HuntResults } from './HuntResults.js';
+import { HuntReward } from './HuntReward.js';
 import type { IUser } from './User.js';
 import { validateHuntForPublish } from '../domain/huntReadiness.js';
 import { actionsFrom, lifecycleActions, lifecyclePastTense, type HuntLifecycleAction } from '../domain/huntLifecycle.js';
@@ -166,9 +168,13 @@ export const AdminHunts = {
         message: `Cannot ${action} a ${previous} Hunt.`, currentStatus: previous, allowedActions: actionsFrom(previous) });
       if (action === 'publish') {
         const readiness = validateHuntForPublish(mapHuntRow(current));
-        if (!readiness.ready) throw new AdminHuntError('hunt_not_ready', 422, { issues: readiness.issues });
+        const issues = [...readiness.issues, ...await HuntReward.publishIssues(client, id)];
+        if (issues.length) throw new AdminHuntError('hunt_not_ready', 422, { issues });
       }
-      const updated = (await client.query('UPDATE hunts SET status=$2, updated_at=now() WHERE id=$1 RETURNING *', [id, rule.to])).rows[0];
+      const updated = (await client.query(`UPDATE hunts SET status=$2, updated_at=now(),
+        started_at=CASE WHEN $2='active' THEN COALESCE(started_at, now()) ELSE started_at END WHERE id=$1 RETURNING *`, [id, rule.to])).rows[0];
+      // Finishing locks scores, ranks and allocates prizes in the same transaction as the status change.
+      if (action === 'finish') await HuntResults.finalize(client, id, 'admin');
       await Audit.record({ actor, action: 'hunt.admin_override', category: 'hunts', targetType: 'hunt', targetId: id,
         summary: `Admin override: Hunt ${lifecyclePastTense[action]}`,
         details: { transition: action, previousStatus: previous, newStatus: rule.to, reason, override: true } }, client);
