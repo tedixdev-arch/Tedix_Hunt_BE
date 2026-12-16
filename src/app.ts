@@ -27,6 +27,7 @@ import { creatorApplicationsRouter } from './routes/creatorApplications.js';
 import { adminUsersRouter } from './routes/adminUsers.js';
 import { meRouter } from './routes/me.js';
 import { creatorTemplatesRouter } from './routes/creatorTemplates.js';
+import { creatorImagesRouter, imagesRouter } from './routes/templateImages.js';
 import { adminTemplateEligibilityRouter } from './routes/adminTemplateEligibility.js';
 import { adminTemplateReviewsRouter } from './routes/adminTemplateReviews.js';
 import { huntOperationsRouter } from './routes/huntOperations.js';
@@ -95,6 +96,8 @@ export const createApp = (options: CreateAppOptions = {}) => {
   app.use('/api/creator/content', creatorContentRouter);
   app.use('/api/admin/content/review', adminContentReviewRouter);
   app.use('/api/creator/templates', creatorTemplatesRouter);
+  app.use('/api/creator/images', creatorImagesRouter);
+  app.use('/api/images', imagesRouter);
   app.use('/api/creator/custom-requests', creatorCustomHuntRequestsRouter);
   app.use('/api/creator/universal-library', creatorUniversalLibraryRouter);
   app.use('/api/organizations', organizationsRouter);

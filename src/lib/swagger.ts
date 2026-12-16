@@ -1,5 +1,6 @@
 import { exerciseSchema, mechanics, personalMechanics, teamMechanics } from '../domain/customExerciseSchemas.js';
 import { checkpointGameplayTypes } from '../domain/checkpointGameplay.js';
+import { NAVIGATION_CLUE_LIMITS } from '../domain/creatorTemplates.js';
 import swaggerJsdoc from 'swagger-jsdoc';
 import { environment } from '../config/environment.js';
 
@@ -380,6 +381,11 @@ const options: swaggerJsdoc.Options = {
                   kind: { type: 'string', enum: [...checkpointGameplayTypes.kind] },
                   teamKind: { type: 'string', enum: [...checkpointGameplayTypes.teamKind] },
                   navigationMode: { type: 'string', enum: [...checkpointGameplayTypes.navigationMode] },
+                  nextLocation: { type: 'string', maxLength: NAVIGATION_CLUE_LIMITS.nextLocation, description: 'Navigation clue toward the next checkpoint: story destination name. Shown to participants after this checkpoint is completed.' },
+                  direction: { type: 'string', maxLength: NAVIGATION_CLUE_LIMITS.direction, description: 'Navigation clue: story direction, e.g. NW (drives the live compass).' },
+                  distance: { type: 'string', maxLength: NAVIGATION_CLUE_LIMITS.distance, description: 'Navigation clue: story distance, e.g. 80 m.' },
+                  navigationClue: { type: 'string', maxLength: NAVIGATION_CLUE_LIMITS.navigationClue, description: 'Navigation clue text shown above the participant map instead of the next checkpoint marker.' },
+                  landmarkImageId: { type: 'string', format: 'uuid', description: 'Landmark reference image (from POST /api/creator/images) shown with this navigation clue.' },
                 },
               },
             },

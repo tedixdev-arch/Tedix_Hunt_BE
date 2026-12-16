@@ -1,6 +1,7 @@
 import { validRadius } from './checkpointRadius.js';
 import { validateCustomExercises, hasValidPersistedCustomOwnership } from './customExercises.js';
 import { checkpointGameplayTypes } from './checkpointGameplay.js';
+import { isImageId } from './templateImages.js';
 
 export type TemplateCategory = 'universal' | 'local';
 
@@ -121,10 +122,21 @@ const hasValidGeographicDraft = (configuration: Record<string, unknown>): boolea
 
 // The existing flat checkpoint fields are shared by normal and terminal gameplay.
 // Omitted challenge/navigation fields remain optional, as in the original Creator contract.
+/**
+ * Creator-authored navigation clue toward the NEXT checkpoint (participants see it once this checkpoint is
+ * completed). Optional plain text; the same flat fields the canonical Signal content uses.
+ */
+export const NAVIGATION_CLUE_LIMITS = { nextLocation: 100, direction: 40, distance: 40, navigationClue: 500 } as const;
+// landmarkImageId: an uploaded reference image (POST /api/creator/images) shown with this clue.
+const hasValidNavigationClue = (checkpoint: Record<string, unknown>): boolean =>
+  Object.entries(NAVIGATION_CLUE_LIMITS).every(([field, max]) =>
+    checkpoint[field] === undefined || (typeof checkpoint[field] === 'string' && (checkpoint[field] as string).length <= max))
+  && (checkpoint.landmarkImageId === undefined || isImageId(checkpoint.landmarkImageId));
+
 const hasValidCheckpointGameplay = (checkpoint: Record<string, unknown>): boolean => {
   return Object.entries(checkpointGameplayTypes).every(([field, types]) =>
     checkpoint[field] === undefined || (typeof checkpoint[field] === 'string'
-      && types.includes(checkpoint[field] as string)));
+      && types.includes(checkpoint[field] as string))) && hasValidNavigationClue(checkpoint);
 };
 
 // const hasValidGameplayDraft = (checkpoints: unknown, validateTypes = true): checkpoints is Record<string, unknown>[] => {

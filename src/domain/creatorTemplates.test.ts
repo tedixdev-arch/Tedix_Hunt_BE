@@ -4,6 +4,7 @@ import { signalClujNapocaV1 } from './templates/signalClujNapocaV1.js';
 import {
   isTemplateContent,
   isTemplateContentSubmittable,
+  NAVIGATION_CLUE_LIMITS,
 } from './creatorTemplates.js';
 
 const position = (checkpointNumber: number) => ({
@@ -233,6 +234,27 @@ describe('Shared terminal checkpoint gameplay', () => {
         expect(isTemplateContent(value, value.key, 1)).toBe(false);
         expect(isTemplateContentSubmittable(value)).toBe(false);
       }
+    }
+  });
+
+  it('saves Creator navigation clue text and rejects non-text or over-long clue fields', () => {
+    const clue = { nextLocation: 'Stone Gate', direction: 'NW', distance: '80 m', navigationClue: 'Follow the narrow lane.' };
+    const value = { ...geographic(), checkpoints: [{ role: 'normal', checkpoint: 1, navigationMode: 'compass', ...clue }, { role: 'terminal' }] };
+    expect(isTemplateContent(value, value.key, 1)).toBe(true);
+    expect(isTemplateContentSubmittable(value)).toBe(true);
+    for (const [field, max] of Object.entries(NAVIGATION_CLUE_LIMITS)) {
+      for (const invalid of [1, null, {}, 'x'.repeat(max + 1)]) {
+        const bad = { ...value, checkpoints: [{ role: 'normal', checkpoint: 1, [field]: invalid }, { role: 'terminal' }] };
+        expect(isTemplateContent(bad, value.key, 1), `${field}=${String(invalid).slice(0, 10)}`).toBe(false);
+      }
+      const atLimit = { ...value, checkpoints: [{ role: 'normal', checkpoint: 1, [field]: 'x'.repeat(max) }, { role: 'terminal' }] };
+      expect(isTemplateContent(atLimit, value.key, 1)).toBe(true);
+    }
+    const withImage = { ...value, checkpoints: [{ role: 'normal', checkpoint: 1, navigationMode: 'landmark', landmarkImageId: '0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10' }, { role: 'terminal' }] };
+    expect(isTemplateContentSubmittable(withImage)).toBe(true);
+    for (const invalid of ['not-an-id', '', 7, null, { id: 'x' }, 'data:image/png;base64,AAAA']) {
+      const bad = { ...withImage, checkpoints: [{ role: 'normal', checkpoint: 1, landmarkImageId: invalid }, { role: 'terminal' }] };
+      expect(isTemplateContent(bad, value.key, 1)).toBe(false);
     }
   });
 
