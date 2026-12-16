@@ -246,7 +246,9 @@ async function buildState(context: ParticipantHuntContext, points: Map<string, a
     const seed = `${scope.participant.id}:${current.checkpointId}`;
     detail = {
       checkpointId: current.checkpointId, ordinal, kind: current.kind,
-      navigation: navigationDto(scope.execution, ordinal, points.get(current.checkpointId)?.point ?? null),
+      // Coordinates only while the participant is finding this checkpoint (client-side proximity hint). They are
+      // not needed once arrival is verified or while the Hunt is waiting/paused, so they are not sent then.
+      navigation: navigationDto(scope.execution, ordinal, stage === 'navigate' ? points.get(current.checkpointId)?.point ?? null : null),
       ...(stage === 'personal' || stage === 'team') && playable && entry ? {
         story: (() => {
           const story: Record<string, unknown> = stages.personal === 'predefined' ? personalChallengeDto(entry) : storyOnly(entry);
@@ -268,8 +270,12 @@ async function buildState(context: ParticipantHuntContext, points: Map<string, a
     const entry = checkpointEntry(scope.execution, ordinalOf(c.checkpointId)) ?? {};
     const stages = stagesOf(entry, format);
     const result = team?.results.get(c.checkpointId);
+    // Completed checkpoints only (this list is filtered above): the participant already found them, so the map may
+    // show them. The unlocked next checkpoint's position stays in `current.navigation.target`, never here.
+    const point = points.get(c.checkpointId)?.point ?? null;
     return { checkpointId: c.checkpointId, ordinal: ordinalOf(c.checkpointId), kind: c.kind,
       location: typeof entry.location === 'string' ? entry.location : null,
+      position: point ? { latitude: point.latitude, longitude: point.longitude } : null,
       storyObjective: typeof entry.storyObjective === 'string' ? entry.storyObjective : null,
       ...(stages.team ? teamReveal(stages.team, entry)
         : { storySuccess: custom(stages.personal) ? stages.personal.feedback?.correct ?? null : typeof entry.successText === 'string' ? entry.successText : null }),

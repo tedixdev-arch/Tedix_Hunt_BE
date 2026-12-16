@@ -5,6 +5,7 @@
  */
 import { record, type ProximityPolicy } from './participantAccess.js';
 import { setting } from './platformSettings.js';
+import { isImageId, templateImagePath } from './templateImages.js';
 
 export const GAMEPLAY_POLICY_REVISION = 'pilot-solo-2026-11';
 
@@ -90,7 +91,8 @@ export const navigationDto = (snapshot: unknown, ordinal: number, point: { latit
     target: point,
     clue: route ? { nextLocation: text(route.nextLocation) ?? null, direction: text(route.direction) ?? null,
       distance: text(route.distance) ?? null, navigationClue: text(route.navigationClue) ?? null,
-      navigationMode: text(route.navigationMode) ?? null } : null,
+      navigationMode: text(route.navigationMode) ?? null,
+      landmarkImageUrl: isImageId(route.landmarkImageId) ? templateImagePath(route.landmarkImageId) : null } : null,
   };
 };
 

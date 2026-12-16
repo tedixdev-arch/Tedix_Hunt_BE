@@ -15,8 +15,8 @@ const word = () => ({ ...fixture('scrambled-word'), interaction: { contributions
 const personal = { answerKeys: ['x'], correctAnswers: { x: '72' }, title: 'Predefined', prompt: 'Solve', successText: 'Yes', personalContribution: 'FICTIONAL', teamInstruction: 'TEAM TEXT' };
 const content = {
   key: 'formats', version: 1, displayName: 'Formats', theme: 'T', mission: { name: 'M' }, scoring: { model: 'platform' },
-  configuration: { normalCheckpointCount: 2, checkpointPositions: [1, 2].map(n => ({ checkpointNumber: n, name: `P${n}`, latitude: 46, longitude: 23, radiusMeters: 30 })),
-    finishPoint: { name: 'F', latitude: 46, longitude: 23, radiusMeters: 30 } },
+  configuration: { normalCheckpointCount: 2, checkpointPositions: [1, 2].map(n => ({ checkpointNumber: n, name: `P${n}`, latitude: 46 + n / 100, longitude: 23, radiusMeters: 30 })),
+    finishPoint: { name: 'F', latitude: 46.05, longitude: 23, radiusMeters: 30 } },
   checkpoints: [
     { checkpoint: 1, role: 'normal', customExercises: { personal: fixture('single-choice'), team: word() } },
     { checkpoint: 2, role: 'normal', ...personal, teamKind: 'scrambled-word', teamPrompt: 'Rearrange', teamAnswer: 'UNLOCKED', teamDisplay: 'LK / OD / CN / UE',
@@ -33,8 +33,11 @@ suite('Team Hunters and Single Hunters against disposable PostgreSQL', () => {
   const actors: Record<string, string> = {};
   const as = (who: string, r: request.Test) => r.set('Authorization', `Bearer ${sign({ sub: actors[who], type: 'access' })}`);
   const play = async (h: string, who: string) => (await as(who, request(app).get(`/api/hunts/${h}/participants/me/play`)).expect(200)).body;
-  const arrive = async (h: string, who: string) => as(who, request(app).post(`/api/hunts/${h}/checkpoints/${(await play(h, who)).current.checkpointId}/proximity`))
-    .send({ latitude: 46, longitude: 23, accuracyMeters: 1, observedAt: new Date().toISOString() }).expect(200);
+  const arrive = async (h: string, who: string) => {
+    const { current } = await play(h, who);
+    return as(who, request(app).post(`/api/hunts/${h}/checkpoints/${current.checkpointId}/proximity`))
+      .send({ latitude: current.navigation.target.latitude, longitude: current.navigation.target.longitude, accuracyMeters: 1, observedAt: new Date().toISOString() }).expect(200);
+  };
   const submit = (h: string, who: string, cp: string, body: object) => as(who, request(app).post(`/api/hunts/${h}/checkpoints/${cp}/answer`)).send(body);
   const answer = async (h: string, who: string, body: object) => submit(h, who, (await play(h, who)).current.checkpointId, body);
   const join = (h: string, who: string) => db.query('INSERT INTO hunt_participants(hunt_id,user_id,joined_at) VALUES($1,$2,clock_timestamp())', [h, actors[who]]);
@@ -121,6 +124,10 @@ suite('Team Hunters and Single Hunters against disposable PostgreSQL', () => {
     expect(ann).toMatchObject({ stage: 'team', team: { ready: false, openSlots: 1, waitingFor: [] } });
     expect(own.split(' · ')).toHaveLength(2); expect(JSON.stringify(ann).match(/X[1-4]/g)).toHaveLength(2);
     expect(ann.current.teamExercise).toBeUndefined(); expect(ann.team.members).toHaveLength(1);
+    // Personal alone never completes a Team checkpoint: nothing is completed, so no position is revealed for the map.
+    expect(ann.history).toEqual([]); expect(ann.checkpoints.every((c: any) => !c.completed)).toBe(true);
+    // Arrival is verified, so the checkpoint's coordinates are no longer sent.
+    expect(ann.current.navigation.target).toBeNull();
     expect((await answer(h, 'ann', wordAnswer)).body).toEqual({ error: 'team_not_ready' });
     expect(JSON.stringify(await play(h, 'ben'))).not.toMatch(/X[1-4]/);
     await arrive(h, 'ben');
@@ -144,6 +151,9 @@ suite('Team Hunters and Single Hunters against disposable PostgreSQL', () => {
       const s = await play(h, w);
       expect(s).toMatchObject({ stage: 'navigate', current: { ordinal: 2 } });
       expect(s.history[0]).toMatchObject({ checkpointId: cp1, teamAnswer: 'x1x2x3x4' }); expect(['ann', 'ben']).toContain(s.history[0].submittedBy);
+      // Only the completed checkpoint carries a map position; the unlocked next one stays a navigation target.
+      expect(s.history.map((x: any) => x.position)).toEqual([{ latitude: 46.01, longitude: 23 }]);
+      expect(s.current.navigation.target).toEqual({ latitude: 46.02, longitude: 23, radiusMeters: 30 });
       expect(s.score).toBe((await play(h, 'ann')).score);
     }
     expect((await db.query('SELECT count(*)::int n FROM team_checkpoint_progress WHERE hunt_id=$1 AND solved_at IS NOT NULL', [h])).rows[0].n).toBe(1);
@@ -190,10 +200,13 @@ suite('Team Hunters and Single Hunters against disposable PostgreSQL', () => {
       await arrive(h, 'ann');
       const s = await play(h, 'ann');
       expect(s).toMatchObject({ format: 'solo', stage: 'personal' }); expect(s.team).toBeUndefined();
+      expect(s.current.navigation.target).toBeNull();
       expect(JSON.stringify(s)).not.toMatch(/teamExercise|X[1-4]|Maya|TEAM TEXT|UNLOCKED/);
       expect((await answer(h, 'ann', wordAnswer)).body).toEqual({ error: 'stage_unavailable' });
       const r = (await answer(h, 'ann', body)).body;
       expect(r).toMatchObject({ correct: true, checkpointCompleted: true }); expect(JSON.stringify(r)).not.toContain('FICTIONAL');
+      // Personal alone unlocks the next checkpoint for Single Hunters; every completed checkpoint has its position.
+      expect(r.state.history.map((x: any) => x.position.latitude)).toEqual([46.01, 46.02, 46.05].slice(0, r.state.history.length));
     }
     expect((await play(h, 'ann')).stage).toBe('finished');
     expect((await db.query('SELECT 1 FROM teams WHERE hunt_id=$1', [h])).rowCount).toBe(0);
